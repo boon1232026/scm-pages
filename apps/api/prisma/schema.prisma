@@ -325,6 +325,7 @@ model MediaAsset {
   storageKey   String      @map("storage_key")
   url          String
   thumbnailUrl String?     @map("thumbnail_url")
+  originalPurgedAt DateTime? @map("original_purged_at")
   kind         MediaKind   @default(image)
   mimeType     String      @map("mime_type")
   sizeBytes    Int         @map("size_bytes")

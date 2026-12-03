@@ -74,8 +74,10 @@ export class MediaProcessProcessor extends WorkerHost implements OnModuleInit {
         .toBuffer();
 
       const baseKey = asset.storageKey.replace(/\/[^/]+$/, "");
-      if (needsResize) {
-        await this.s3.upload(asset.storageKey, normalized, asset.mimeType);
+      const replaced = needsResize || normalized.length < raw.length;
+      if (replaced) {
+        const outType = asset.mimeType === "image/png" ? "image/png" : "image/jpeg";
+        await this.s3.upload(asset.storageKey, normalized, outType);
       }
       const thumbKey = `${baseKey}/thumb.webp`;
       const thumbUrl = await this.s3.upload(thumbKey, thumb, "image/webp");
@@ -87,7 +89,7 @@ export class MediaProcessProcessor extends WorkerHost implements OnModuleInit {
           width: finalMeta.width ?? width,
           height: finalMeta.height ?? height,
           thumbnailUrl: thumbUrl,
-          sizeBytes: normalized.length,
+          sizeBytes: replaced ? normalized.length : raw.length,
         },
       });
       this.logger.log(`media ${mediaId} processed (${finalMeta.width}x${finalMeta.height})`);
