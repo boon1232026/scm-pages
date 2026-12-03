@@ -67,8 +67,7 @@ export class MediaCleanupService implements OnModuleInit {
                 OR: [
                   {
                     createdAt: { lt: usedCutoff },
-                    comments: { some: {} },
-                    postMedia: { some: {} },
+                    OR: [{ comments: { some: {} } }, { postMedia: { some: {} } }],
                   },
                   { createdAt: { lt: unusedCutoff } },
                 ],
