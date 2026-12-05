@@ -64,7 +64,7 @@ services:
       redis: { condition: service_healthy }
       s3: { condition: service_healthy }
     restart: unless-stopped
-    mem_limit: 512m
+    mem_limit: 640m
 
   worker:
     build:

@@ -5,9 +5,26 @@ const BATCH_SIZE = 8;
 const PUT_CONCURRENCY = 6;
 const MAX_SIZE = 10 * 1024 * 1024;
 const MIME_TYPES = ["image/jpeg", "image/png", "image/webp"] as const;
+const RETRYABLE_PUT_STATUSES = new Set([429, 500, 502, 503, 504]);
 
 type Entry<T> = { file: File; target: T };
 type UploadClient = Pick<typeof api, "createUploadsBatch" | "completeUploadsBatch" | "completeUpload">;
+
+async function putWithRetry(put: typeof fetch, url: string, file: File): Promise<void> {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      // A signed PUT overwrites the same key with the same bytes; retrying it is safe.
+      const response = await put(url, { method: "PUT", body: file });
+      if (response.ok) return;
+      if (!RETRYABLE_PUT_STATUSES.has(response.status) || attempt === 2) {
+        throw new Error(`S3 upload failed: HTTP ${response.status}`);
+      }
+    } catch (e) {
+      if (attempt === 2 || (e instanceof Error && e.message.startsWith("S3 upload failed:"))) throw e;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 350 * 2 ** attempt));
+  }
+}
 
 /** One ticket request and one completion request per batch; file bytes still go directly to S3. */
 export async function uploadFilesFast<T>(
@@ -56,8 +73,7 @@ export async function uploadFilesFast<T>(
       for (let offset = 0; offset < valid.length; offset += PUT_CONCURRENCY) {
         puts.push(...await Promise.all(valid.slice(offset, offset + PUT_CONCURRENCY).map(async ({ entry }, i) => {
           try {
-            const res = await put(tickets[offset + i]!.uploadUrl, { method: "PUT", body: entry.file });
-            if (!res.ok) throw new Error(`S3 upload failed: HTTP ${res.status}`);
+            await putWithRetry(put, tickets[offset + i]!.uploadUrl, entry.file);
             return null;
           } catch (e) {
             return e;

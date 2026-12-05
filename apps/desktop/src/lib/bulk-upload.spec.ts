@@ -53,10 +53,29 @@ describe("bulk image upload", () => {
       failed: ({ target }) => failed.push(target),
       progress: () => undefined,
     }, client as never, vi.fn(async (url: URL) =>
-      new Response(null, { status: String(url).endsWith("/bad") ? 503 : 200 })) as never);
+      new Response(null, { status: String(url).endsWith("/bad") ? 400 : 200 })) as never);
     expect(uploaded).toEqual([0]);
     expect(failed).toEqual([1]);
     expect(client.completeUploadsBatch).toHaveBeenCalledWith(["ok"]);
+  });
+
+  it("retries a transient 502 on the same signed PUT before completing", async () => {
+    const entry = { file: file("retry.png"), target: 1 };
+    const client = {
+      createUploadsBatch: vi.fn(async () => ({ tickets: [{ mediaId: "retry", uploadUrl: "https://storage.test/retry" }] })),
+      completeUploadsBatch: vi.fn(async () => ({ results: [{ mediaId: "retry", asset: asset("retry") }] })),
+      completeUpload: vi.fn(),
+    };
+    const put = vi.fn()
+      .mockResolvedValueOnce(new Response(null, { status: 502 }))
+      .mockResolvedValueOnce(new Response(null, { status: 200 }));
+    const uploaded = vi.fn();
+    const failed = vi.fn();
+    await uploadFilesFast([entry], { uploaded, failed, progress: () => undefined }, client as never, put as never);
+    expect(put).toHaveBeenCalledTimes(2);
+    expect(put.mock.calls[0]?.[0]).toBe(put.mock.calls[1]?.[0]);
+    expect(uploaded).toHaveBeenCalledOnce();
+    expect(failed).not.toHaveBeenCalled();
   });
 
   it("splits a large drop into bounded batches", async () => {

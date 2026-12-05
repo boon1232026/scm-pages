@@ -349,6 +349,7 @@ model MediaAsset {
 
   @@index([workspaceId, category])
   @@index([workspaceId, sha256])
+  @@index([workspaceId, createdAt(sort: Desc), id(sort: Desc)])
   @@map("media_assets")
 }
 
