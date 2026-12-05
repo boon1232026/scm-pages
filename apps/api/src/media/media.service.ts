@@ -162,6 +162,13 @@ export class MediaService implements OnModuleInit {
     if (found.length !== mediaIds.length) {
       throw new NotFoundException({ code: "NOT_FOUND", message: "One or more media assets not found" });
     }
+    const purged = found.filter((m) => m.originalPurgedAt !== null);
+    if (purged.length) {
+      throw new BadRequestException({
+        code: "MEDIA_ORIGINAL_PURGED",
+        message: `Media original removed; upload the image again: ${purged.map((m) => m.name).join(", ")}`,
+      });
+    }
     const notReady = found.filter((m) => m.status !== "ready");
     if (notReady.length) {
       throw new BadRequestException({

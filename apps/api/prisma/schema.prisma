@@ -501,6 +501,7 @@ model PostMedia {
   mediaAsset MediaAsset @relation(fields: [mediaAssetId], references: [id], onDelete: Cascade)
 
   @@unique([postId, position])
+  @@index([mediaAssetId])
   @@map("post_media")
 }
 
@@ -554,6 +555,7 @@ model Comment {
   creator     User         @relation(fields: [createdBy], references: [id])
 
   @@index([workspaceId, status, scheduledAt])
+  @@index([mediaAssetId])
   @@map("comments")
 }
 

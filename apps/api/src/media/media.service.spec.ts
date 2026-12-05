@@ -16,3 +16,15 @@ describe("batch media completion", () => {
     expect(results[1]).not.toHaveProperty("asset");
   });
 });
+
+describe("media reuse", () => {
+  it("rejects a purged original rather than queuing a post that Meta cannot fetch", async () => {
+    const prisma = {
+      mediaAsset: {
+        findMany: vi.fn(async () => [{ id: "old", status: "ready", originalPurgedAt: new Date(), name: "old.jpg" }]),
+      },
+    };
+    const service = new MediaService(prisma as never, {} as never, {} as never);
+    await expect(service.assertReadyForUse("workspace", ["old"])).rejects.toThrow("upload the image again");
+  });
+});
