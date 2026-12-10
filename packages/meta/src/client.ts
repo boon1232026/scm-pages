@@ -203,6 +203,31 @@ export class MetaClient {
         pushSub(att);
       }
     }
+    // Album stories carry no usable attachments — fetch photos from the album's photos edge instead.
+    if (!out.length) {
+      const candidates = [postId, ...(res.attachments?.data ?? []).map((a) => a.target?.id ?? a.id ?? "")].filter(Boolean) as string[];
+      for (const cand of [...new Set(candidates)]) {
+        try {
+          let after: string | undefined;
+          let got = 0;
+          for (let i = 0; i < 10; i++) {
+            const page = await this.get<{ data?: Array<{ id: string; images?: Array<{ source?: string }> }>; paging?: { cursors?: { after?: string }; next?: string } }>(
+              `/${cand}/photos`,
+              { fields: "id,images", limit: "100", access_token: pageToken, ...(after ? { after } : {}) },
+            );
+            for (const ph of page.data ?? []) {
+              out.push({ fbPhotoId: ph.id, imageUrl: ph.images?.[0]?.source ?? null });
+              got++;
+            }
+            after = page.paging?.next ? page.paging.cursors?.after : undefined;
+            if (!after) break;
+          }
+          if (got) break;
+        } catch {
+          // Not an album/photos edge — try the next candidate.
+        }
+      }
+    }
     const { attachments: _a, ...post } = res;
     return { post, photos: out };
   }

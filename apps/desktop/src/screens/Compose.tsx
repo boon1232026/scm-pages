@@ -156,6 +156,17 @@ export default function Compose() {
   const readyMedia = (media.data?.items ?? []).filter((m) => m.status === "ready");
   const kind = mediaIds.length === 0 ? "text" : mediaIds.length === 1 ? "photo" : mediaIds.length <= 10 ? "multi_photo" : "album";
 
+  function moveMediaTo(id: string, index: number) {
+    setMediaIds((cur) => {
+      const from = cur.indexOf(id);
+      const to = Math.max(0, Math.min(cur.length - 1, index));
+      if (from < 0 || from === to) return cur;
+      const next = [...cur];
+      next.splice(to, 0, next.splice(from, 1)[0]!);
+      return next;
+    });
+  }
+
   function reorderMedia(fromId: string, toId: string) {
     if (fromId === toId) return;
     setMediaIds((cur) => {
@@ -178,6 +189,19 @@ export default function Compose() {
   const items = media.data?.items ?? [];
   const byId = new Map([...Object.entries(uploadedMedia), ...items.map((m) => [m.id, m] as const)]);
   const attachedPost = mediaIds.map((id) => byId.get(id)).filter((m) => !!m);
+
+  useEffect(() => {
+    if (!dragId) return;
+    const onDragOver = (e: DragEvent) => {
+      const edge = 90;
+      if (e.clientY < edge) window.scrollBy(0, -14);
+      else if (e.clientY > window.innerHeight - edge) window.scrollBy(0, 14);
+      if (e.clientX < edge) window.scrollBy(-14, 0);
+      else if (e.clientX > window.innerWidth - edge) window.scrollBy(14, 0);
+    };
+    window.addEventListener("dragover", onDragOver);
+    return () => window.removeEventListener("dragover", onDragOver);
+  }, [dragId]);
 
   useEffect(() => {
     const t = setInterval(() => {
@@ -502,6 +526,21 @@ export default function Compose() {
                   >
                     <div className="photo-card-img">
                       <span className="media-order" title="ลากเพื่อจัดลำดับ">{idx + 1}</span>
+                      <div className="photo-move">
+                        <button type="button" title="ย้ายไปตำแหน่งแรก" disabled={idx === 0} onClick={() => moveMediaTo(m.id, 0)}>⇤</button>
+                        <button type="button" title="เลื่อนก่อนหน้า" disabled={idx === 0} onClick={() => moveMediaTo(m.id, idx - 1)}>‹</button>
+                        <input
+                          type="number" min={1} max={attachedPost.length}
+                          title="พิมพ์เลขลำดับแล้วกด Enter"
+                          defaultValue={idx + 1}
+                          key={`${m.id}-${idx}`}
+                          onKeyDown={(e) => { if (e.key === "Enter") moveMediaTo(m.id, Number((e.target as HTMLInputElement).value) - 1); }}
+                          onBlur={(e) => moveMediaTo(m.id, Number(e.target.value) - 1)}
+                          onMouseDown={(e) => e.stopPropagation()}
+                        />
+                        <button type="button" title="เลื่อนถัดไป" disabled={idx === attachedPost.length - 1} onClick={() => moveMediaTo(m.id, idx + 1)}>›</button>
+                        <button type="button" title="ย้ายไปตำแหน่งสุดท้าย" disabled={idx === attachedPost.length - 1} onClick={() => moveMediaTo(m.id, attachedPost.length - 1)}>⇥</button>
+                      </div>
                       <button className="media-del" style={{ opacity: 1 }} title="เอารูปออกจากโพสต์" onClick={() => {
                         setMediaIds((cur) => cur.filter((x) => x !== m.id));
                         setMediaCaptions((cur) => { const next = { ...cur }; delete next[m.id]; return next; });
