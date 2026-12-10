@@ -104,6 +104,21 @@ export class PublishPostProcessor extends WorkerHost {
           metaResponse = { post: r, uploadedPhotos: fbids };
           break;
         }
+        case "album": {
+          const title = (message.split("\n")[0] ?? "").trim().slice(0, 100) || "Album";
+          const album = await this.meta.createAlbum(pageId, pageToken, { name: title, message });
+          this.logger.log(`album ${album.id} created on page ${pageId} — uploading ${pp.post.media.length} photos`);
+          let i = 0;
+          for (const pm of pp.post.media) {
+            const up = await this.meta.uploadPhotoToAlbum(album.id, pageToken, pm.mediaAsset.url, pm.caption ?? undefined);
+            photoIds[pm.mediaAssetId] = up.id;
+            if (++i % 20 === 0) this.logger.log(`album ${album.id}: ${i}/${pp.post.media.length} photos uploaded`);
+            await new Promise((r) => setTimeout(r, 400)); // space out uploads to stay under FB rate limits
+          }
+          fbPostId = album.id; // album is commentable: /{album-id}/comments
+          metaResponse = { album, photoCount: pp.post.media.length };
+          break;
+        }
         default:
           throw new Error(`unknown post kind '${pp.post.kind}'`);
       }

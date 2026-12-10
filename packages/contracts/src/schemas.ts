@@ -191,10 +191,10 @@ export const updateMediaSchema = z.object({
 // ---------- posts ----------
 export const createPostSchema = z
   .object({
-    kind: z.enum([PostKind.Text, PostKind.Photo, PostKind.MultiPhoto]),
+    kind: z.enum([PostKind.Text, PostKind.Photo, PostKind.MultiPhoto, PostKind.Album]),
     body: z.string().max(63206).default(""),
     pageIds: z.array(uuid).min(1).max(200),
-    mediaIds: z.array(uuid).max(10).default([]),
+    mediaIds: z.array(uuid).max(200).default([]),
     mediaCaptions: z.record(uuid, z.string().max(8000)).optional(),
     linkUrl: z.string().url().max(2048).optional(),
     firstComments: z
@@ -218,8 +218,14 @@ export const createPostSchema = z
   .refine((v) => (v.kind === "text" ? v.mediaIds.length === 0 : v.mediaIds.length >= 1), {
     message: "mediaIds required for photo posts and forbidden for text posts",
   })
-  .refine((v) => (v.kind !== "multi_photo" ? v.mediaIds.length <= 1 : true), {
+  .refine((v) => (v.kind === "photo" ? v.mediaIds.length <= 1 : true), {
     message: "photo kind accepts exactly one mediaId",
+  })
+  .refine((v) => (v.kind === "multi_photo" ? v.mediaIds.length <= 10 : true), {
+    message: "multi_photo accepts at most 10 mediaIds — use album for more",
+  })
+  .refine((v) => (v.kind === "album" ? v.mediaIds.length >= 2 : true), {
+    message: "album kind requires at least 2 mediaIds",
   })
   .refine((v) => (v.firstComments ?? []).every((c) => !c.targetMediaId || v.mediaIds.includes(c.targetMediaId)), {
     message: "comment targetMediaId must be a photo attached to this post",
@@ -246,7 +252,7 @@ export type PostPage = z.infer<typeof postPageSchema>;
 
 export const postSchema = z.object({
   id: uuid,
-  kind: z.enum([PostKind.Text, PostKind.Photo, PostKind.MultiPhoto]),
+  kind: z.enum([PostKind.Text, PostKind.Photo, PostKind.MultiPhoto, PostKind.Album]),
   body: z.string(),
   status: z.enum([
     "draft",

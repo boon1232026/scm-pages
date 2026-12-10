@@ -21,6 +21,7 @@ export const PostKind = {
   Text: "text",
   Photo: "photo",
   MultiPhoto: "multi_photo",
+  Album: "album",
 } as const;
 export type PostKind = (typeof PostKind)[keyof typeof PostKind];
 

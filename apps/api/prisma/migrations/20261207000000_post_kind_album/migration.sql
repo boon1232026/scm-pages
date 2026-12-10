@@ -1,0 +1,1 @@
+ALTER TYPE "PostKind" ADD VALUE IF NOT EXISTS 'album';

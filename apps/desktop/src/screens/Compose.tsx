@@ -154,7 +154,7 @@ export default function Compose() {
 
 
   const readyMedia = (media.data?.items ?? []).filter((m) => m.status === "ready");
-  const kind = mediaIds.length === 0 ? "text" : mediaIds.length === 1 ? "photo" : "multi_photo";
+  const kind = mediaIds.length === 0 ? "text" : mediaIds.length === 1 ? "photo" : mediaIds.length <= 10 ? "multi_photo" : "album";
 
   function reorderMedia(fromId: string, toId: string) {
     if (fromId === toId) return;
@@ -452,7 +452,7 @@ export default function Compose() {
             <div className="sec-head">
               <span className="sec-num">2</span>
               <h3>เนื้อโพสต์</h3>
-              <span className="hint">{kind}</span>
+              <span className="hint">{kind === "album" ? "album (>10 รูปจะขึ้นเพจเป็นอัลบั้ม)" : kind}</span>
             </div>
             <textarea rows={6} placeholder="พิมพ์ข้อความโพสต์…" value={body} onChange={(e) => setBody(e.target.value)} />
 
@@ -464,19 +464,19 @@ export default function Compose() {
               onDrop={(e) => {
                 e.preventDefault();
                 setPostDragOver(false);
-                const files = Array.from(e.dataTransfer.files).slice(0, Math.max(0, 10 - mediaIds.length));
+                const files = Array.from(e.dataTransfer.files).slice(0, Math.max(0, 200 - mediaIds.length));
                 if (files.length) void uploadMany(files, "post");
               }}
             >
             <span className="field-label">รูปภาพของโพสต์ — {mediaIds.length} attached · ลากรูปมาวางตรงนี้ได้เลย · ลากรูปที่แนบแล้วเพื่อจัดลำดับ</span>
             <div className="media-grid">
-              <button type="button" className={`media-cell upload ${uploading === "post" ? "is-uploading" : ""}`} disabled={uploading !== null || mediaIds.length >= 10} onClick={() => postFileRef.current?.click()}>
+              <button type="button" className={`media-cell upload ${uploading === "post" ? "is-uploading" : ""}`} disabled={uploading !== null || mediaIds.length >= 200} onClick={() => postFileRef.current?.click()}>
                 {uploading === "post" ? (
                   <span className="up-loading"><span className="spin" />{queue && queue.total > 1 ? `อัปโหลด ${queue.done}/${queue.total}` : "กำลังอัปโหลด…"}</span>
                 ) : (<><span className="up-icon">+</span>Upload</>)}
               </button>
               <input ref={postFileRef} type="file" accept="image/png,image/jpeg,image/webp" multiple hidden onChange={(e) => {
-                const files = Array.from(e.target.files ?? []).slice(0, Math.max(0, 10 - mediaIds.length));
+                const files = Array.from(e.target.files ?? []).slice(0, Math.max(0, 200 - mediaIds.length));
                 e.target.value = "";
                 if (files.length) void uploadMany(files, "post");
               }} />
@@ -530,7 +530,7 @@ export default function Compose() {
             {showPostLib && (
               <div className="media-grid" style={{ marginTop: 8 }}>
                 {readyMedia.filter((m) => !mediaIds.includes(m.id)).map((m) => (
-                  <button key={m.id} type="button" disabled={mediaIds.length >= 10} className="media-cell" onClick={() => setMediaIds((cur) => [...cur, m.id])}>
+                  <button key={m.id} type="button" disabled={mediaIds.length >= 200} className="media-cell" onClick={() => setMediaIds((cur) => [...cur, m.id])}>
                     <img src={m.thumbnailUrl ?? m.url} alt={m.name} />
                     <span title={m.name}>{m.name}</span>
                   </button>

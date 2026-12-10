@@ -266,6 +266,18 @@ export class MetaClient {
     return this.postForm(`/${pageId}/photos`, params);
   }
 
+  /** Create a photo album on a page. Params: name, message (description). */
+  createAlbum(pageId: string, pageToken: string, params: Record<string, string>): Promise<GraphPost> {
+    return this.postForm(`/${pageId}/albums`, { ...params, access_token: pageToken });
+  }
+
+  /** Upload a photo into an album. Returns photo id + post_id of its timeline story. */
+  uploadPhotoToAlbum(albumId: string, pageToken: string, imageUrl: string, caption?: string): Promise<GraphPost> {
+    const params: Record<string, string> = { url: imageUrl, access_token: pageToken };
+    if (caption) params.message = caption;
+    return this.postForm(`/${albumId}/photos`, params);
+  }
+
   /** Text comment: {message}. Photo comment (when supported): {attachment_url} or {message+attachment_url}. */
   createComment(objectId: string, pageToken: string, params: Record<string, string>): Promise<GraphPost> {
     return this.postForm(`/${objectId}/comments`, { ...params, access_token: pageToken });
