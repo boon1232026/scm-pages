@@ -318,6 +318,16 @@ export class MetaClient {
     return this.postForm(`/${objectId}/comments`, { ...params, access_token: pageToken });
   }
 
+  /** Delete a graph object (post, photo, album, comment). DELETE /{id}. */
+  async deleteObject(objectId: string, pageToken: string): Promise<{ success: boolean }> {
+    const url = new URL(this.base + `/${objectId}`);
+    url.searchParams.set("access_token", pageToken);
+    const res = await fetch(url, { method: "DELETE", headers: { accept: "application/json" } });
+    const json = (await res.json()) as { success?: boolean; error?: unknown };
+    this.throwIfError(res.status, json);
+    return { success: json.success ?? true };
+  }
+
   // ---------- internals ----------
 
   private async get<T>(path: string, params: Record<string, string>): Promise<T> {

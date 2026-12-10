@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   Param,
@@ -71,5 +72,11 @@ export class PostsController {
   @RequireRole("member")
   cancel(@WorkspaceId() workspaceId: string, @CurrentUser() userId: string, @Param("id", ParseUUIDPipe) id: string) {
     return this.posts.cancel(workspaceId!, userId, id);
+  }
+
+  @Delete(":id")
+  @RequireRole("member")
+  remove(@WorkspaceId() workspaceId: string, @CurrentUser() userId: string, @Param("id", ParseUUIDPipe) id: string) {
+    return this.posts.remove(workspaceId!, userId, id);
   }
 }

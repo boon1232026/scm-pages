@@ -255,6 +255,19 @@ export default function History() {
                     {p.status === "queued" || p.status === "scheduled" ? (
                       <button className="danger" onClick={() => api.cancelPost(p.id).then(posts.refetch)}>Cancel</button>
                     ) : null}
+                    <button
+                      className="danger ghost"
+                      title="ลบโพสต์นี้บนเพจและออกจากประวัติ"
+                      onClick={() => {
+                        if (!window.confirm("ลบโพสต์นี้?\nโพสต์จะถูกลบออกจากเพจ Facebook และหายจากประวัติ (ลบไม่ได้กลับ)")) return;
+                        api.deletePost(p.id)
+                          .then((r) => {
+                            if (r.errors.length) window.alert("ลบในประวัติแล้ว แต่ลบบนเพจไม่สำเร็จบางส่วน:\n" + r.errors.join("\n"));
+                            posts.refetch();
+                          })
+                          .catch((e) => window.alert(e instanceof Error ? e.message : String(e)));
+                      }}
+                    >ลบ</button>
                   </div>
                 </div>
 

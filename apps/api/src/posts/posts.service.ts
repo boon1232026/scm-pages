@@ -8,6 +8,8 @@ import { PrismaService } from "../prisma/prisma.service";
 import { QueueService } from "../queue/queue.service";
 import { MediaService } from "../media/media.service";
 import { ActivityLogService } from "../activity-log/activity-log.service";
+import { MetaClient } from "../meta/meta.client";
+import { TokenCryptoService } from "../meta/crypto.service";
 import type { CreatePostInput, Post, PostPage } from "@scm/contracts";
 
 @Injectable()
@@ -17,6 +19,8 @@ export class PostsService {
     private readonly queue: QueueService,
     private readonly media: MediaService,
     private readonly log: ActivityLogService,
+    private readonly meta: MetaClient,
+    private readonly crypto: TokenCryptoService,
   ) {}
 
   async create(workspaceId: string, userId: string, input: CreatePostInput): Promise<Post> {
@@ -274,6 +278,88 @@ export class PostsService {
       entityType: "post", entityId: post.id,
     });
     return this.get(workspaceId, id);
+  }
+
+  /** Delete the post on Facebook (per page) and soft-delete it from history. */
+  async remove(workspaceId: string, userId: string, id: string): Promise<{ deleted: number; errors: string[] }> {
+    const post = await this.prisma.post.findFirst({
+      where: { id, workspaceId, deletedAt: null },
+      include: { pages: { include: { socialPage: true } } },
+    });
+    if (!post) throw new NotFoundException({ code: "NOT_FOUND", message: "Post not found" });
+
+    // Cancel any pending page-publish jobs + queued comments first.
+    const jobs = await this.prisma.scheduledJob.findMany({
+      where: { refId: { in: post.pages.map((p) => p.id) }, status: "enqueued" },
+    });
+    for (const j of jobs) if (j.queueJobId) await this.queue.cancelJob(j.queueJobId);
+    const queuedComments = await this.prisma.comment.findMany({
+      where: { postId: post.id, status: { in: ["queued", "scheduled"] } },
+      select: { id: true },
+    });
+    const commentJobs = await this.prisma.scheduledJob.findMany({
+      where: { refId: { in: queuedComments.map((c) => c.id) }, status: "enqueued" },
+    });
+    for (const j of commentJobs) if (j.queueJobId) await this.queue.cancelJob(j.queueJobId);
+
+    const errors: string[] = [];
+    let deleted = 0;
+    for (const pp of post.pages) {
+      try {
+        const ids: string[] = [];
+        if (pp.fbPostId) ids.push(pp.fbPostId);
+        // Album posts: fbPostId may be a shared album (e.g. Timeline Photos) that must
+        // NOT be deleted — delete only the photos this post uploaded instead.
+        const photoIds = (pp.photoIds ?? {}) as Record<string, string>;
+        const uploaded = Object.entries(photoIds)
+          .filter(([k]) => !k.startsWith("_"))
+          .map(([, v]) => v);
+        if (post.kind === "album" && photoIds._album && photoIds._album === pp.fbPostId) {
+          // album id is only safe to delete when we created it — we can't tell
+          // retroactively, so prefer deleting the photos; an empty album is harmless
+          ids.length = 0;
+          ids.push(...uploaded);
+        }
+        if (!ids.length) continue;
+        const tokenRow = await this.prisma.socialToken.findFirst({
+          where: { socialPageId: pp.socialPageId, kind: "page", isValid: true },
+          orderBy: { createdAt: "desc" },
+        });
+        if (!tokenRow) {
+          errors.push(`${pp.socialPage.name}: no page token — removed from history only`);
+          continue;
+        }
+        const pageToken = this.crypto.decrypt(tokenRow.tokenEncrypted);
+        for (const objId of ids) {
+          try {
+            await this.meta.deleteObject(objId, pageToken);
+          } catch (e) {
+            errors.push(`${pp.socialPage.name}: ${e instanceof Error ? e.message : "FB delete failed"}`);
+          }
+        }
+        deleted++;
+      } catch (e) {
+        errors.push(`${pp.socialPage.name}: ${e instanceof Error ? e.message : "failed"}`);
+      }
+    }
+
+    await this.prisma.$transaction([
+      this.prisma.scheduledJob.updateMany({
+        where: { id: { in: [...jobs, ...commentJobs].map((j) => j.id) } },
+        data: { status: "cancelled" },
+      }),
+      this.prisma.comment.updateMany({
+        where: { postId: post.id, status: { in: ["queued", "scheduled"] } },
+        data: { status: "failed", lastError: { reason: "post_deleted" } },
+      }),
+      this.prisma.post.update({ where: { id: post.id }, data: { deletedAt: new Date() } }),
+    ]);
+    void this.log.log({
+      workspaceId, actorId: userId, action: "post.deleted",
+      entityType: "post", entityId: post.id,
+      metadata: { pagesDeleted: deleted, errors },
+    });
+    return { deleted, errors };
   }
 
   private toDto(p: {

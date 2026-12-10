@@ -187,6 +187,7 @@ export class SocialCommerceClient {
   cancelPost = (id: string) => this.post<Post>(Routes.posts.cancel(id));
   reschedulePost = (id: string, scheduledAt: string) =>
     this.patch<Post>(Routes.posts.byId(id), { scheduledAt });
+  deletePost = (id: string) => this.del<{ deleted: number; errors: string[] }>(Routes.posts.byId(id));
 
   // ---------- comments ----------
   createComment = (b: CreateCommentInput) =>
