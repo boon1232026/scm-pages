@@ -105,18 +105,30 @@ export class PublishPostProcessor extends WorkerHost {
           break;
         }
         case "album": {
-          const title = (message.split("\n")[0] ?? "").trim().slice(0, 100) || "Album";
-          const album = await this.meta.createAlbum(pageId, pageToken, { name: title, message });
-          this.logger.log(`album ${album.id} created on page ${pageId} — uploading ${pp.post.media.length} photos`);
+          // Resume on retry: reuse the album id + skip photos already uploaded (stored on postPage.photoIds).
+          const prior = (pp.photoIds as Record<string, string> | null) ?? {};
+          let albumId = prior._album;
+          if (!albumId) {
+            const title = (message.split("\n")[0] ?? "").trim().slice(0, 100) || "Album";
+            const album = await this.meta.createAlbum(pageId, pageToken, { name: title, message });
+            albumId = album.id;
+            this.logger.log(`album ${albumId} created on page ${pageId} — uploading ${pp.post.media.length} photos`);
+          }
+          Object.assign(photoIds, prior);
           let i = 0;
           for (const pm of pp.post.media) {
-            const up = await this.meta.uploadPhotoToAlbum(album.id, pageToken, pm.mediaAsset.url, pm.caption ?? undefined);
+            if (photoIds[pm.mediaAssetId]) continue; // already uploaded on a previous attempt
+            const up = await this.meta.uploadPhotoToAlbum(albumId, pageToken, pm.mediaAsset.url, pm.caption ?? undefined);
             photoIds[pm.mediaAssetId] = up.id;
-            if (++i % 20 === 0) this.logger.log(`album ${album.id}: ${i}/${pp.post.media.length} photos uploaded`);
+            await this.prisma.postPage.update({
+              where: { id: pp.id },
+              data: { photoIds: { ...photoIds, _album: albumId } },
+            });
+            if (++i % 20 === 0) this.logger.log(`album ${albumId}: ${i}/${pp.post.media.length} photos uploaded`);
             await new Promise((r) => setTimeout(r, 400)); // space out uploads to stay under FB rate limits
           }
-          fbPostId = album.id; // album is commentable: /{album-id}/comments
-          metaResponse = { album, photoCount: pp.post.media.length };
+          fbPostId = albumId; // album is commentable: /{album-id}/comments
+          metaResponse = { albumId, photoCount: pp.post.media.length };
           break;
         }
         default:
