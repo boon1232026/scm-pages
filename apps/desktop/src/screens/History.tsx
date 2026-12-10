@@ -4,11 +4,22 @@ import { Err, fmtDate, StatusBadge, useQuery } from "../lib/hooks";
 import type { Comment, FbFeedPost, FbPostPhoto, MediaAsset } from "@scm/contracts";
 
 /** One old-post group: fetches post info + photos on expand to label each comment's target. */
-function ExternalPostGroup({ fbPostId, comments, mediaById, pageName }: {
+function Lightbox({ src, onClose }: { src: string | null; onClose: () => void }) {
+  if (!src) return null;
+  return (
+    <div className="lightbox" onClick={onClose}>
+      <button className="lightbox-close" title="ปิด" onClick={onClose}>✕</button>
+      <img src={src} alt="" onClick={(e) => e.stopPropagation()} />
+    </div>
+  );
+}
+
+function ExternalPostGroup({ fbPostId, comments, mediaById, pageName, onPreview }: {
   fbPostId: string;
   comments: Comment[];
   mediaById: Map<string, MediaAsset>;
   pageName: string;
+  onPreview: (url: string) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [info, setInfo] = useState<{ post: FbFeedPost; photos: FbPostPhoto[] } | null>(null);
@@ -80,9 +91,11 @@ function ExternalPostGroup({ fbPostId, comments, mediaById, pageName }: {
                       <td className="detail-body">{(c.body ?? "").slice(0, 120) || (c.mediaId ? "(image)" : "")}</td>
                       <td>
                         {c.mediaId && mediaById.get(c.mediaId) ? (
-                          <a href={mediaById.get(c.mediaId)!.url} target="_blank" rel="noreferrer">
-                            <img src={mediaById.get(c.mediaId)!.thumbnailUrl ?? mediaById.get(c.mediaId)!.url} alt="comment" className="detail-thumb detail-thumb-sm" />
-                          </a>
+                          <img
+                            src={(mediaById.get(c.mediaId)!.thumbnailUrl ?? mediaById.get(c.mediaId)!.url) ?? undefined}
+                            alt="comment" className="detail-thumb detail-thumb-sm detail-thumb-view"
+                            onClick={() => { const m = mediaById.get(c.mediaId!)!; const src = m.url ?? m.thumbnailUrl; if (src) onPreview(src); }}
+                          />
                         ) : null}
                       </td>
                       <td><StatusBadge status={c.status} /></td>
@@ -120,6 +133,7 @@ export default function History() {
   const notifications = useQuery(() => api.listNotifications(), []);
   const mediaById = new Map((media.data?.items ?? []).map((m) => [m.id, m]));
   const [open, setOpen] = useState<string | null>(null);
+  const [preview, setPreview] = useState<string | null>(null);
   const [fStatus, setFStatus] = useState("all");
   const [fPage, setFPage] = useState("all");
   const [fFrom, setFFrom] = useState("");
@@ -254,9 +268,13 @@ export default function History() {
                           {p.mediaIds.map((id) => {
                             const m = mediaById.get(id);
                             return m ? (
-                              <a key={id} href={m.url} target="_blank" rel="noreferrer">
-                                <img src={m.thumbnailUrl ?? m.url} alt={m.name} className="detail-thumb" />
-                              </a>
+                              <img
+                                key={id}
+                                src={m.thumbnailUrl ?? m.url}
+                                alt={m.name}
+                                className="detail-thumb detail-thumb-view"
+                                onClick={() => setPreview(m.url ?? m.thumbnailUrl)}
+                              />
                             ) : (
                               <span key={id} className="detail-thumb detail-thumb-ph" />
                             );
@@ -314,13 +332,12 @@ export default function History() {
                                 <td className="detail-body">{(c.body ?? "").slice(0, 120) || (c.mediaId ? "(image)" : "")}</td>
                                 <td>
                                   {c.mediaId && mediaById.get(c.mediaId) ? (
-                                    <a href={mediaById.get(c.mediaId)!.url} target="_blank" rel="noreferrer">
-                                      <img
-                                        src={mediaById.get(c.mediaId)!.thumbnailUrl ?? mediaById.get(c.mediaId)!.url}
-                                        alt="comment"
-                                        className="detail-thumb detail-thumb-sm"
-                                      />
-                                    </a>
+                                    <img
+                                      src={(mediaById.get(c.mediaId)!.thumbnailUrl ?? mediaById.get(c.mediaId)!.url) ?? undefined}
+                                      alt="comment"
+                                      className="detail-thumb detail-thumb-sm detail-thumb-view"
+                                      onClick={() => { const m = mediaById.get(c.mediaId!)!; const src = m.url ?? m.thumbnailUrl; if (src) setPreview(src); }}
+                                    />
                                   ) : null}
                                 </td>
                                 <td><StatusBadge status={c.status} /></td>
@@ -349,10 +366,12 @@ export default function History() {
               comments={cs}
               mediaById={mediaById}
               pageName={pageNameById.get(cs[0]!.socialPageId) ?? "Page"}
+              onPreview={setPreview}
             />
           ))}
         </div>
       ) : null}
+      <Lightbox src={preview} onClose={() => setPreview(null)} />
       <div className="card">
         <h3>Notifications</h3>
         {!notifications.data?.length ? (

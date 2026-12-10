@@ -15,7 +15,7 @@ const NAV = [
   { to: "/", icon: "⌂", label: "Dashboard" },
   { to: "/accounts", icon: "◉", label: "Facebook Accounts" },
   { to: "/pages", icon: "▦", label: "Page Management" },
-  { to: "/compose", icon: "✎", label: "Compose" },
+  { to: "/compose", icon: "✎", label: "สร้างโพสต์" },
   { to: "/comment-post", icon: "✱", label: "คอมเมนต์โพสต์เก่า" },
   { to: "/history", icon: "↺", label: "History" },
   { to: "/settings", icon: "⚙", label: "Settings" },

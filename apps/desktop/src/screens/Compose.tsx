@@ -34,6 +34,92 @@ const newComment = (targetMediaId: string | null = null): DraftComment => ({
   id: crypto.randomUUID(), body: "", mediaId: null, targetMediaId,
 });
 
+const pad2 = (n: number) => String(n).padStart(2, "0");
+const WD = ["อา", "จ", "อ", "พ", "พฤ", "ศ", "ส"];
+
+/** Calendar popover that opens upward — the native datetime-local picker clips at the window edge. */
+function SchedulePicker({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const now = new Date();
+  const sel = value ? new Date(value) : null;
+  const [vy, setVy] = useState(sel?.getFullYear() ?? now.getFullYear());
+  const [vm, setVm] = useState(sel?.getMonth() ?? now.getMonth());
+  const [hh, setHh] = useState(sel ? pad2(sel.getHours()) : "12");
+  const [mm, setMm] = useState(sel ? pad2(sel.getMinutes()) : "00");
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
+    document.addEventListener("mousedown", close);
+    return () => document.removeEventListener("mousedown", close);
+  }, [open]);
+
+  const first = new Date(vy, vm, 1);
+  const daysInMonth = new Date(vy, vm + 1, 0).getDate();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const cells: (number | null)[] = [...Array<null>(first.getDay()).fill(null), ...Array.from({ length: daysInMonth }, (_, i) => i + 1)];
+  const monthName = first.toLocaleDateString("th-TH", { month: "long", year: "numeric" });
+  const hNum = () => Math.max(0, Math.min(23, parseInt(hh, 10) || 0));
+  const mNum = () => Math.max(0, Math.min(59, parseInt(mm, 10) || 0));
+  const emit = (day: number, mo = vm, yr = vy) => {
+    const d = new Date(yr, mo, day, hNum(), mNum());
+    onChange(`${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(hNum())}:${pad2(mNum())}`);
+  };
+  const pick = (day: number) => emit(day);
+  const commitTime = (raw: string, set: (v: string) => void, num: () => number) => {
+    set(pad2(num()));
+    if (sel) emit(sel.getDate(), sel.getMonth(), sel.getFullYear());
+  };
+  const shift = (n: number) => { const d = new Date(vy, vm + n, 1); setVy(d.getFullYear()); setVm(d.getMonth()); };
+
+  return (
+    <div className="sched-wrap" ref={ref}>
+      {open && (
+        <div className="sched-pop">
+          <div className="sched-head">
+            <button type="button" onClick={() => shift(-1)}>‹</button>
+            <span>{monthName}</span>
+            <button type="button" onClick={() => shift(1)}>›</button>
+          </div>
+          <div className="sched-grid">
+            {WD.map((d) => <span key={d} className="sched-wd">{d}</span>)}
+            {cells.map((d, i) => d === null ? <span key={`e${i}`} /> : (
+              <button
+                key={d} type="button"
+                disabled={new Date(vy, vm, d) < today}
+                className={`${sel && sel.getFullYear() === vy && sel.getMonth() === vm && sel.getDate() === d ? "on" : ""} ${new Date(vy, vm, d).getTime() === today.getTime() ? "today" : ""}`.trim()}
+                onClick={() => pick(d)}
+              >{d}</button>
+            ))}
+          </div>
+          <div className="sched-time">
+            <input
+              inputMode="numeric"
+              value={hh}
+              onChange={(e) => setHh(e.target.value.replace(/\D/g, "").slice(0, 2))}
+              onBlur={(e) => commitTime(e.target.value, setHh, hNum)}
+            />
+            <span>:</span>
+            <input
+              inputMode="numeric"
+              value={mm}
+              onChange={(e) => setMm(e.target.value.replace(/\D/g, "").slice(0, 2))}
+              onBlur={(e) => commitTime(e.target.value, setMm, mNum)}
+            />
+            <span className="muted">น.</span>
+            <button type="button" className="link" style={{ marginLeft: "auto" }} onClick={() => { if (sel) emit(sel.getDate(), sel.getMonth(), sel.getFullYear()); setOpen(false); }}>เสร็จ</button>
+          </div>
+        </div>
+      )}
+      <button type="button" className={`sched-btn ${value ? "has" : ""}`} onClick={() => setOpen((v) => !v)}>
+        {sel ? `${pad2(sel.getDate())}/${pad2(sel.getMonth() + 1)}/${sel.getFullYear() + 543}, ${pad2(sel.getHours())}:${pad2(sel.getMinutes())}` : "โพสต์ทันที"}
+      </button>
+      {value && <button className="link" onClick={() => onChange("")}>ล้าง</button>}
+    </div>
+  );
+}
+
 export default function Compose() {
   const pages = useQuery(() => api.listPages({ enabled: true }), []);
   const media = useQuery(loadMedia, []);
@@ -284,14 +370,17 @@ export default function Compose() {
 
   return (
     <>
-      <h2>Compose</h2>
+      <h2>สร้างโพสต์</h2>
       <Err msg={error} />
       {trackPost &&
         (() => {
-          const done = trackPost.pages.every((pg) => ["published", "failed", "skipped", "cancelled"].includes(pg.status));
+          const scheduled = trackPost.status === "scheduled";
+          const done = !scheduled && trackPost.pages.every((pg) => ["published", "failed", "skipped", "cancelled"].includes(pg.status));
           const fails = trackPost.pages.filter((pg) => pg.status === "failed");
-          const cls = !done ? "is-run" : fails.length ? "is-fail" : "is-ok";
-          const title = !done
+          const cls = scheduled ? "is-run" : !done ? "is-run" : fails.length ? "is-fail" : "is-ok";
+          const title = scheduled
+            ? `ตั้งเวลาไว้แล้ว — จะเผยแพร่ ${trackPost.scheduledAt ? fmtDate(trackPost.scheduledAt) : ""} · ดู/แก้/ยกเลิกได้ที่ History`
+            : !done
             ? "กำลังส่งไปยัง Facebook…"
             : fails.length === 0
               ? "โพสต์สำเร็จแล้ว!"
@@ -391,45 +480,50 @@ export default function Compose() {
                 e.target.value = "";
                 if (files.length) void uploadMany(files, "post");
               }} />
-              {attachedPost.map((m, idx) => (
-                <div
-                  key={m.id}
-                  className={`media-cell on ${dragId === m.id ? "dragging" : ""}`}
-                  draggable
-                  onDragStart={(e) => { setDragId(m.id); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", m.id); }}
-                  onDragEnd={() => setDragId(null)}
-                  onDragOver={(e) => { if (dragId && dragId !== m.id) { e.preventDefault(); e.stopPropagation(); } }}
-                  onDrop={(e) => {
-                    const from = dragId ?? e.dataTransfer.getData("text/plain");
-                    e.preventDefault();
-                    e.stopPropagation();
-                    setPostDragOver(false);
-                    if (from) reorderMedia(from, m.id);
-                    setDragId(null);
-                  }}
-                >
-                  <span className="media-order" title="ลากเพื่อจัดลำดับ">{idx + 1}</span>
-                  <button className="media-del" style={{ opacity: 1 }} title="เอารูปออกจากโพสต์" onClick={() => {
-                    setMediaIds((cur) => cur.filter((x) => x !== m.id));
-                    setMediaCaptions((cur) => { const next = { ...cur }; delete next[m.id]; return next; });
-                    setProductDetails((cur) => { const next = { ...cur }; delete next[m.id]; return next; });
-                    setDraftComments((cur) => cur.map((c) => c.targetMediaId === m.id ? { ...c, targetMediaId: null } : c));
-                  }}>✕</button>
-                  <img src={m.thumbnailUrl ?? m.url} alt={m.name} />
-                  <span title={m.name}>{m.name}</span>
-                  {m.status !== "ready" && <StatusBadge status={m.status} />}
-                  <input
-                    className="media-caption"
-                    type="text"
-                    maxLength={8000}
-                    placeholder="คำอธิบายรูปนี้…"
-                    value={mediaCaptions[m.id] ?? ""}
-                    onChange={(e) => setMediaCaptions((cur) => ({ ...cur, [m.id]: e.target.value }))}
-                    onMouseDown={(e) => e.stopPropagation()}
-                  />
-                </div>
-              ))}
             </div>
+            {attachedPost.length > 0 && (
+              <div className="photo-cards">
+                {attachedPost.map((m, idx) => (
+                  <div
+                    key={m.id}
+                    className={`photo-card ${dragId === m.id ? "dragging" : ""}`}
+                    draggable
+                    onDragStart={(e) => { setDragId(m.id); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", m.id); }}
+                    onDragEnd={() => setDragId(null)}
+                    onDragOver={(e) => { if (dragId && dragId !== m.id) { e.preventDefault(); e.stopPropagation(); } }}
+                    onDrop={(e) => {
+                      const from = dragId ?? e.dataTransfer.getData("text/plain");
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setPostDragOver(false);
+                      if (from) reorderMedia(from, m.id);
+                      setDragId(null);
+                    }}
+                  >
+                    <div className="photo-card-img">
+                      <span className="media-order" title="ลากเพื่อจัดลำดับ">{idx + 1}</span>
+                      <button className="media-del" style={{ opacity: 1 }} title="เอารูปออกจากโพสต์" onClick={() => {
+                        setMediaIds((cur) => cur.filter((x) => x !== m.id));
+                        setMediaCaptions((cur) => { const next = { ...cur }; delete next[m.id]; return next; });
+                        setProductDetails((cur) => { const next = { ...cur }; delete next[m.id]; return next; });
+                        setDraftComments((cur) => cur.map((c) => c.targetMediaId === m.id ? { ...c, targetMediaId: null } : c));
+                      }}>✕</button>
+                      <img src={m.thumbnailUrl ?? m.url} alt={m.name} />
+                      {m.status !== "ready" && <StatusBadge status={m.status} />}
+                    </div>
+                    <textarea
+                      className="photo-card-caption"
+                      rows={3}
+                      maxLength={8000}
+                      placeholder="คำบรรยาย"
+                      value={mediaCaptions[m.id] ?? ""}
+                      onChange={(e) => setMediaCaptions((cur) => ({ ...cur, [m.id]: e.target.value }))}
+                      onMouseDown={(e) => e.stopPropagation()}
+                    />
+                  </div>
+                ))}
+              </div>
+            )}
             <button className="link" style={{ marginTop: 8 }} onClick={() => setShowPostLib((v) => !v)}>
               {showPostLib ? "▾ ซ่อนคลังรูป" : "▸ เลือกรูปจากคลังเดิม"}
             </button>
@@ -672,18 +766,8 @@ export default function Compose() {
               </div>
             </div>
             <div className="pb-actions">
-              <label className="schedule-input" title="เว้นว่างเพื่อโพสต์ทันที">
-                ตั้งเวลา
-                <input
-                  type="datetime-local"
-                  value={scheduleAt}
-                  min={new Date(Date.now() + 60000).toISOString().slice(0, 16)}
-                  onChange={(e) => setScheduleAt(e.target.value)}
-                />
-                {scheduleAt && (
-                  <button className="link" onClick={() => setScheduleAt("")}>ล้าง</button>
-                )}
-              </label>
+              <label className="schedule-input">ตั้งเวลา</label>
+              <SchedulePicker value={scheduleAt} onChange={setScheduleAt} />
               <button className="btn-primary" disabled={busy || !canPublish} onClick={publish}>
                 {busy ? "Publishing…" : scheduleAt ? "Schedule" : "Publish"}
               </button>
