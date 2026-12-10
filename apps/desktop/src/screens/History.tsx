@@ -14,6 +14,48 @@ function Lightbox({ src, onClose }: { src: string | null; onClose: () => void })
   );
 }
 
+/** Simple modal — Tauri's webview doesn't render window.confirm/prompt/alert. */
+function Dialog({ title, body, danger, okLabel, onOk, onClose }: {
+  title: string; body?: string; danger?: boolean; okLabel?: string;
+  onOk: () => void; onClose: () => void;
+}) {
+  return (
+    <div className="lightbox" onClick={onClose}>
+      <div className="dlg" onClick={(e) => e.stopPropagation()}>
+        <div className="dlg-title">{title}</div>
+        {body ? <div className="dlg-body">{body}</div> : null}
+        <div className="dlg-actions">
+          <button className="ghost" onClick={onClose}>ยกเลิก</button>
+          <button className={danger ? "danger" : ""} onClick={onOk}>{okLabel ?? "ตกลง"}</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function DateTimeDialog({ title, initial, onOk, onClose }: {
+  title: string; initial: string; onOk: (iso: string) => void; onClose: () => void;
+}) {
+  const [v, setV] = useState(initial);
+  const submit = () => {
+    const d = new Date(v);
+    if (Number.isNaN(d.getTime())) return;
+    onOk(d.toISOString());
+  };
+  return (
+    <div className="lightbox" onClick={onClose}>
+      <div className="dlg" onClick={(e) => e.stopPropagation()}>
+        <div className="dlg-title">{title}</div>
+        <input type="datetime-local" value={v} onChange={(e) => setV(e.target.value)} />
+        <div className="dlg-actions">
+          <button className="ghost" onClick={onClose}>ยกเลิก</button>
+          <button onClick={submit}>ตกลง</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function ExternalPostGroup({ fbPostId, comments, mediaById, pageName, onPreview }: {
   fbPostId: string;
   comments: Comment[];
@@ -139,6 +181,9 @@ export default function History() {
   const [fFrom, setFFrom] = useState("");
   const [fTo, setFTo] = useState("");
   const [fText, setFText] = useState("");
+  const [confirmDel, setConfirmDel] = useState<string | null>(null);
+  const [resched, setResched] = useState<{ id: string; initial: string } | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   const pageNameById = new Map((allPages.data ?? []).map((pg) => [pg.id, pg.name]));
   const externalComments = (comments.data?.items ?? []).filter((c) => !c.postId);
@@ -244,11 +289,7 @@ export default function History() {
                         className="ghost"
                         title="เปลี่ยนเวลาเผยแพร่"
                         onClick={() => {
-                          const v = window.prompt("เวลาเผยแพร่ใหม่ (เช่น 2026-01-01T18:30)", p.scheduledAt?.slice(0, 16) ?? "");
-                          if (!v) return;
-                          const d = new Date(v);
-                          if (Number.isNaN(d.getTime())) { window.alert("รูปแบบเวลาไม่ถูกต้อง"); return; }
-                          api.reschedulePost(p.id, d.toISOString()).then(posts.refetch).catch((e) => window.alert(e instanceof Error ? e.message : String(e)));
+                          setResched({ id: p.id, initial: p.scheduledAt?.slice(0, 16) ?? "" });
                         }}
                       >เลื่อนเวลา</button>
                     ) : null}
@@ -258,15 +299,7 @@ export default function History() {
                     <button
                       className="danger ghost"
                       title="ลบโพสต์นี้บนเพจและออกจากประวัติ"
-                      onClick={() => {
-                        if (!window.confirm("ลบโพสต์นี้?\nโพสต์จะถูกลบออกจากเพจ Facebook และหายจากประวัติ (ลบไม่ได้กลับ)")) return;
-                        api.deletePost(p.id)
-                          .then((r) => {
-                            if (r.errors.length) window.alert("ลบในประวัติแล้ว แต่ลบบนเพจไม่สำเร็จบางส่วน:\n" + r.errors.join("\n"));
-                            posts.refetch();
-                          })
-                          .catch((e) => window.alert(e instanceof Error ? e.message : String(e)));
-                      }}
+                      onClick={() => setConfirmDel(p.id)}
                     >ลบ</button>
                   </div>
                 </div>
@@ -385,6 +418,46 @@ export default function History() {
         </div>
       ) : null}
       <Lightbox src={preview} onClose={() => setPreview(null)} />
+
+      {confirmDel ? (
+        <Dialog
+          title="ลบโพสต์นี้?"
+          body="โพสต์จะถูกลบออกจากเพจ Facebook และหายจากประวัติ — กู้คืนไม่ได้"
+          danger
+          okLabel="ลบโพสต์"
+          onClose={() => setConfirmDel(null)}
+          onOk={() => {
+            const id = confirmDel;
+            setConfirmDel(null);
+            api.deletePost(id)
+              .then((r) => {
+                if (r.errors.length) setNotice("ลบในประวัติแล้ว แต่ลบบนเพจไม่สำเร็จบางส่วน: " + r.errors.join("; "));
+                posts.refetch();
+                comments.refetch();
+              })
+              .catch((e: Error) => setNotice(e.message));
+          }}
+        />
+      ) : null}
+
+      {resched ? (
+        <DateTimeDialog
+          title="เลื่อนเวลาเผยแพร่"
+          initial={resched.initial}
+          onClose={() => setResched(null)}
+          onOk={(iso) => {
+            const id = resched.id;
+            setResched(null);
+            api.reschedulePost(id, iso)
+              .then(() => posts.refetch())
+              .catch((e: Error) => setNotice(e.message));
+          }}
+        />
+      ) : null}
+
+      {notice ? (
+        <Dialog title="แจ้งเตือน" body={notice} okLabel="ปิด" onClose={() => setNotice(null)} onOk={() => setNotice(null)} />
+      ) : null}
       <div className="card">
         <h3>Notifications</h3>
         {!notifications.data?.length ? (

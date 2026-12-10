@@ -504,3 +504,22 @@ button.is-uploading:disabled { opacity: 1; color: #93c5fd; border-color: var(--a
 }
 .lightbox-close:hover { background: rgba(255,255,255,.18); }
 .detail-thumb-view { cursor: zoom-in; }
+
+/* modal dialog (replaces window.confirm/prompt — unsupported in webview) */
+.dlg {
+  background: var(--panel, #151b2e);
+  border: 1px solid var(--border, #26304d);
+  border-radius: 12px;
+  padding: 18px 20px;
+  min-width: 320px;
+  max-width: 480px;
+  color: var(--text, #e8ecf5);
+}
+.dlg-title { font-weight: 600; font-size: 15px; margin-bottom: 8px; }
+.dlg-body { font-size: 13px; color: var(--muted, #9aa5c0); line-height: 1.5; white-space: pre-wrap; }
+.dlg input[type="datetime-local"] {
+  width: 100%; margin: 10px 0 4px; padding: 8px 10px;
+  background: var(--input-bg, #0d1222); border: 1px solid var(--border, #26304d);
+  border-radius: 8px; color: var(--text, #e8ecf5); color-scheme: dark;
+}
+.dlg-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
