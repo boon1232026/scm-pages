@@ -79,9 +79,10 @@ export class PublishPostProcessor extends WorkerHost {
           break;
         }
         case "photo": {
-          const media = pp.post.media[0]?.mediaAsset;
+          const pm0 = pp.post.media[0];
+          const media = pm0?.mediaAsset;
           if (!media) throw new Error("photo post has no media attached");
-          const r = await this.meta.uploadPhoto(pageId, pageToken, media.url, true, message);
+          const r = await this.meta.uploadPhoto(pageId, pageToken, media.url, true, pm0?.caption || message);
           fbPostId = r.post_id ?? r.id;
           photoIds[media.id] = r.id;
           metaResponse = r as object;
@@ -90,7 +91,7 @@ export class PublishPostProcessor extends WorkerHost {
         case "multi_photo": {
           const fbids: string[] = [];
           for (const pm of pp.post.media) {
-            const up = await this.meta.uploadPhoto(pageId, pageToken, pm.mediaAsset.url, false);
+            const up = await this.meta.uploadPhoto(pageId, pageToken, pm.mediaAsset.url, false, pm.caption ?? undefined);
             fbids.push(up.id);
             photoIds[pm.mediaAssetId] = up.id;
           }

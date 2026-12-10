@@ -185,6 +185,8 @@ export class SocialCommerceClient {
     this.get<Page<Post>>(Routes.posts.root, { status: q?.status, cursor: q?.cursor });
   retryPost = (id: string) => this.post<Post>(Routes.posts.retry(id));
   cancelPost = (id: string) => this.post<Post>(Routes.posts.cancel(id));
+  reschedulePost = (id: string, scheduledAt: string) =>
+    this.patch<Post>(Routes.posts.byId(id), { scheduledAt });
 
   // ---------- comments ----------
   createComment = (b: CreateCommentInput) =>

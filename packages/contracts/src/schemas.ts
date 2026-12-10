@@ -195,6 +195,7 @@ export const createPostSchema = z
     body: z.string().max(63206).default(""),
     pageIds: z.array(uuid).min(1).max(200),
     mediaIds: z.array(uuid).max(10).default([]),
+    mediaCaptions: z.record(uuid, z.string().max(8000)).optional(),
     linkUrl: z.string().url().max(2048).optional(),
     firstComments: z
       .array(
@@ -224,6 +225,11 @@ export const createPostSchema = z
     message: "comment targetMediaId must be a photo attached to this post",
   });
 export type CreatePostInput = z.infer<typeof createPostSchema>;
+
+export const reschedulePostSchema = z.object({
+  scheduledAt: isoDateTime,
+});
+export type ReschedulePostInput = z.infer<typeof reschedulePostSchema>;
 
 export const postPageSchema = z.object({
   socialPageId: uuid,
@@ -262,6 +268,7 @@ export const postSchema = z.object({
   })),
   commentDelaySec: z.number().int().nullable(),
   mediaIds: z.array(uuid),
+  mediaCaptions: z.record(z.string(), z.string().nullable()).nullable(),
   pages: z.array(postPageSchema),
 });
 export type Post = z.infer<typeof postSchema>;

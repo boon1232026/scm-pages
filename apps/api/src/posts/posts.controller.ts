@@ -5,6 +5,7 @@ import {
   HttpCode,
   Param,
   ParseUUIDPipe,
+  Patch,
   Post,
   Query,
   UseGuards,
@@ -14,7 +15,7 @@ import { JwtAuthGuard } from "../auth/jwt-auth.guard";
 import { CurrentUser, RequireRole, WorkspaceGuard, WorkspaceId } from "../common/workspace.guard";
 import { ZodPipe } from "../common/zod-validation.pipe";
 import { PostsService } from "./posts.service";
-import { createPostSchema } from "@scm/contracts";
+import { createPostSchema, reschedulePostSchema } from "@scm/contracts";
 
 @ApiTags("posts")
 @ApiBearerAuth()
@@ -53,6 +54,17 @@ export class PostsController {
   @RequireRole("member")
   retry(@WorkspaceId() workspaceId: string, @CurrentUser() userId: string, @Param("id", ParseUUIDPipe) id: string) {
     return this.posts.retry(workspaceId!, userId, id);
+  }
+
+  @Patch(":id")
+  @RequireRole("member")
+  reschedule(
+    @WorkspaceId() workspaceId: string,
+    @CurrentUser() userId: string,
+    @Param("id", ParseUUIDPipe) id: string,
+    @Body(new ZodPipe(reschedulePostSchema)) body: { scheduledAt: string },
+  ) {
+    return this.posts.reschedule(workspaceId!, userId, id, body.scheduledAt);
   }
 
   @Post(":id/cancel")

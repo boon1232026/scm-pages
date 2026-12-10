@@ -67,7 +67,11 @@ export class PostsService {
           status,
           scheduledAt: runAt,
           media: {
-            create: input.mediaIds.map((mediaAssetId, i) => ({ mediaAssetId, position: i })),
+            create: input.mediaIds.map((mediaAssetId, i) => ({
+              mediaAssetId,
+              position: i,
+              caption: input.mediaCaptions?.[mediaAssetId]?.trim() || null,
+            })),
           },
           pages: {
             create: input.pageIds.map((socialPageId) => ({
@@ -180,6 +184,62 @@ export class PostsService {
     return this.get(workspaceId, id);
   }
 
+  /** Move a scheduled post to a new publish time: cancel old delayed jobs and re-enqueue at runAt. */
+  async reschedule(workspaceId: string, userId: string, id: string, scheduledAt: string): Promise<Post> {
+    const runAt = new Date(scheduledAt);
+    if (Number.isNaN(runAt.getTime()) || runAt.getTime() <= Date.now()) {
+      throw new BadRequestException({ code: "VALIDATION_FAILED", message: "scheduledAt must be in the future" });
+    }
+    const post = await this.prisma.post.findFirst({
+      where: { id, workspaceId, deletedAt: null },
+      include: { pages: true },
+    });
+    if (!post) throw new NotFoundException({ code: "NOT_FOUND", message: "Post not found" });
+    if (post.status !== "scheduled") {
+      throw new BadRequestException({
+        code: "VALIDATION_FAILED",
+        message: `Cannot reschedule a post in status '${post.status}'`,
+      });
+    }
+    const jobs = await this.prisma.scheduledJob.findMany({
+      where: { refId: { in: post.pages.map((p) => p.id) }, status: "enqueued" },
+    });
+    for (const j of jobs) {
+      if (j.queueJobId) await this.queue.cancelJob(j.queueJobId);
+    }
+    for (const pp of post.pages) {
+      await this.prisma.$transaction(async (tx) => {
+        const { queueJobId } = await this.queue.enqueuePostPage({
+          workspaceId,
+          postId: post.id,
+          postPageId: pp.id,
+          runAt,
+        });
+        await tx.scheduledJob.updateMany({
+          where: { refId: pp.id, status: "enqueued" },
+          data: { status: "cancelled" },
+        });
+        await tx.scheduledJob.create({
+          data: {
+            workspaceId,
+            kind: "publish_post",
+            refId: pp.id,
+            queueJobId,
+            runAt,
+            status: "enqueued",
+            dedupeKey: `post-${post.id}-page-${pp.id}-rs-${runAt.getTime()}`,
+          },
+        });
+      });
+    }
+    await this.prisma.post.update({ where: { id: post.id }, data: { scheduledAt: runAt } });
+    void this.log.log({
+      workspaceId, actorId: userId, action: "post.rescheduled",
+      entityType: "post", entityId: post.id, metadata: { scheduledAt: runAt },
+    });
+    return this.get(workspaceId, id);
+  }
+
   async cancel(workspaceId: string, userId: string, id: string): Promise<Post> {
     const post = await this.prisma.post.findFirst({
       where: { id, workspaceId, deletedAt: null },
@@ -221,7 +281,7 @@ export class PostsService {
     publishedAt: Date | null; createdAt: Date;
     firstComments: unknown;
     commentDelaySec: number | null;
-    media: { mediaAssetId: string; position: number }[];
+    media: { mediaAssetId: string; position: number; caption: string | null }[];
     pages: ({
       socialPageId: string; bodyOverride: string | null; fbPostId: string | null; photoIds: unknown;
       status: string; attemptCount: number; lastError: unknown; publishedAt: Date | null;
@@ -239,6 +299,9 @@ export class PostsService {
       firstComments: (p.firstComments as Post["firstComments"] | null) ?? [],
       commentDelaySec: p.commentDelaySec ?? 0,
       mediaIds: [...p.media].sort((a, b) => a.position - b.position).map((m) => m.mediaAssetId),
+      mediaCaptions: Object.fromEntries(
+        p.media.map((m) => [m.mediaAssetId, m.caption]),
+      ),
       pages: p.pages.map(
         (pp): PostPage => ({
           socialPageId: pp.socialPageId,

@@ -41,6 +41,9 @@ export default function Compose() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [body, setBody] = useState("");
   const [mediaIds, setMediaIds] = useState<string[]>([]);
+  const [mediaCaptions, setMediaCaptions] = useState<Record<string, string>>({});
+  const [dragId, setDragId] = useState<string | null>(null);
+  const [scheduleAt, setScheduleAt] = useState("");
 
   const [useFirstComment, setUseFirstComment] = useState(false);
   const [commentDelay, setCommentDelay] = useState(30);
@@ -66,6 +69,18 @@ export default function Compose() {
 
   const readyMedia = (media.data?.items ?? []).filter((m) => m.status === "ready");
   const kind = mediaIds.length === 0 ? "text" : mediaIds.length === 1 ? "photo" : "multi_photo";
+
+  function reorderMedia(fromId: string, toId: string) {
+    if (fromId === toId) return;
+    setMediaIds((cur) => {
+      const next = [...cur];
+      const from = next.indexOf(fromId);
+      const to = next.indexOf(toId);
+      if (from < 0 || to < 0) return cur;
+      next.splice(to, 0, next.splice(from, 1)[0]!);
+      return next;
+    });
+  }
 
   function toggle(set: Set<string>, id: string) {
     const s = new Set(set);
@@ -211,11 +226,16 @@ export default function Compose() {
         }
         if (!supported) throw new Error("เซิร์ฟเวอร์ยังไม่รองรับคอมเมนต์ใต้รูปสินค้า กรุณารออัปเดตระบบก่อนเผยแพร่");
       }
+      const captions = Object.fromEntries(
+        mediaIds.map((id) => [id, (mediaCaptions[id] ?? "").trim()]).filter(([, v]) => v),
+      );
       const post = await api.createPost({
         kind,
         body,
         pageIds: [...selected],
         mediaIds,
+        ...(Object.keys(captions).length ? { mediaCaptions: captions } : {}),
+        ...(scheduleAt ? { scheduledAt: new Date(scheduleAt).toISOString() } : {}),
 
         ...(commentCount
           ? {
@@ -236,6 +256,8 @@ export default function Compose() {
       setTrackPost(post);
       setBody("");
       setMediaIds([]);
+      setMediaCaptions({});
+      setScheduleAt("");
       setDraftComments([]);
       setProductDetails({});
       setUseFirstComment(false);
@@ -257,7 +279,7 @@ export default function Compose() {
     `${selected.size} page(s)`,
     mediaIds.length ? `${mediaIds.length} photo(s)` : "text",
     commentCount ? `+ ${commentCount} comment(s)` : null,
-    "now",
+    scheduleAt ? fmtDate(new Date(scheduleAt).toISOString()) : "now",
   ].filter(Boolean).join(" · ");
 
   return (
@@ -357,7 +379,7 @@ export default function Compose() {
                 if (files.length) void uploadMany(files, "post");
               }}
             >
-            <span className="field-label">รูปภาพของโพสต์ — {mediaIds.length} attached · ลากรูปมาวางตรงนี้ได้เลย</span>
+            <span className="field-label">รูปภาพของโพสต์ — {mediaIds.length} attached · ลากรูปมาวางตรงนี้ได้เลย · ลากรูปที่แนบแล้วเพื่อจัดลำดับ</span>
             <div className="media-grid">
               <button type="button" className={`media-cell upload ${uploading === "post" ? "is-uploading" : ""}`} disabled={uploading !== null || mediaIds.length >= 10} onClick={() => postFileRef.current?.click()}>
                 {uploading === "post" ? (
@@ -369,16 +391,42 @@ export default function Compose() {
                 e.target.value = "";
                 if (files.length) void uploadMany(files, "post");
               }} />
-              {attachedPost.map((m) => (
-                <div key={m.id} className="media-cell on">
+              {attachedPost.map((m, idx) => (
+                <div
+                  key={m.id}
+                  className={`media-cell on ${dragId === m.id ? "dragging" : ""}`}
+                  draggable
+                  onDragStart={(e) => { setDragId(m.id); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", m.id); }}
+                  onDragEnd={() => setDragId(null)}
+                  onDragOver={(e) => { if (dragId && dragId !== m.id) { e.preventDefault(); e.stopPropagation(); } }}
+                  onDrop={(e) => {
+                    const from = dragId ?? e.dataTransfer.getData("text/plain");
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setPostDragOver(false);
+                    if (from) reorderMedia(from, m.id);
+                    setDragId(null);
+                  }}
+                >
+                  <span className="media-order" title="ลากเพื่อจัดลำดับ">{idx + 1}</span>
                   <button className="media-del" style={{ opacity: 1 }} title="เอารูปออกจากโพสต์" onClick={() => {
                     setMediaIds((cur) => cur.filter((x) => x !== m.id));
+                    setMediaCaptions((cur) => { const next = { ...cur }; delete next[m.id]; return next; });
                     setProductDetails((cur) => { const next = { ...cur }; delete next[m.id]; return next; });
                     setDraftComments((cur) => cur.map((c) => c.targetMediaId === m.id ? { ...c, targetMediaId: null } : c));
                   }}>✕</button>
                   <img src={m.thumbnailUrl ?? m.url} alt={m.name} />
                   <span title={m.name}>{m.name}</span>
                   {m.status !== "ready" && <StatusBadge status={m.status} />}
+                  <input
+                    className="media-caption"
+                    type="text"
+                    maxLength={8000}
+                    placeholder="คำอธิบายรูปนี้…"
+                    value={mediaCaptions[m.id] ?? ""}
+                    onChange={(e) => setMediaCaptions((cur) => ({ ...cur, [m.id]: e.target.value }))}
+                    onMouseDown={(e) => e.stopPropagation()}
+                  />
                 </div>
               ))}
             </div>
@@ -618,12 +666,26 @@ export default function Compose() {
                       ? "กำลังอัปโหลดรูป…"
                       : draftComments.some((c) => c.uploadState === "failed")
                         ? "มีรูปคอมเมนต์อัปโหลดไม่สำเร็จ — ลบหรือเลือกใหม่"
-                        : "Publishes immediately"}
+                        : scheduleAt
+                          ? `ตั้งเวลาเผยแพร่ ${fmtDate(new Date(scheduleAt).toISOString())}`
+                          : "Publishes immediately"}
               </div>
             </div>
             <div className="pb-actions">
+              <label className="schedule-input" title="เว้นว่างเพื่อโพสต์ทันที">
+                ตั้งเวลา
+                <input
+                  type="datetime-local"
+                  value={scheduleAt}
+                  min={new Date(Date.now() + 60000).toISOString().slice(0, 16)}
+                  onChange={(e) => setScheduleAt(e.target.value)}
+                />
+                {scheduleAt && (
+                  <button className="link" onClick={() => setScheduleAt("")}>ล้าง</button>
+                )}
+              </label>
               <button className="btn-primary" disabled={busy || !canPublish} onClick={publish}>
-                {busy ? "Publishing…" : "Publish"}
+                {busy ? "Publishing…" : scheduleAt ? "Schedule" : "Publish"}
               </button>
             </div>
           </div>

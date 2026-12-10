@@ -225,6 +225,19 @@ export default function History() {
                     {p.status === "failed" || p.status === "partial" ? (
                       <button onClick={() => api.retryPost(p.id).then(posts.refetch)}>Retry failed</button>
                     ) : null}
+                    {p.status === "scheduled" ? (
+                      <button
+                        className="ghost"
+                        title="เปลี่ยนเวลาเผยแพร่"
+                        onClick={() => {
+                          const v = window.prompt("เวลาเผยแพร่ใหม่ (เช่น 2026-01-01T18:30)", p.scheduledAt?.slice(0, 16) ?? "");
+                          if (!v) return;
+                          const d = new Date(v);
+                          if (Number.isNaN(d.getTime())) { window.alert("รูปแบบเวลาไม่ถูกต้อง"); return; }
+                          api.reschedulePost(p.id, d.toISOString()).then(posts.refetch).catch((e) => window.alert(e instanceof Error ? e.message : String(e)));
+                        }}
+                      >เลื่อนเวลา</button>
+                    ) : null}
                     {p.status === "queued" || p.status === "scheduled" ? (
                       <button className="danger" onClick={() => api.cancelPost(p.id).then(posts.refetch)}>Cancel</button>
                     ) : null}

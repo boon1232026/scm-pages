@@ -496,6 +496,7 @@ model PostMedia {
   postId       String @map("post_id") @db.Uuid
   mediaAssetId String @map("media_asset_id") @db.Uuid
   position     Int
+  caption      String? @db.Text
 
   post       Post       @relation(fields: [postId], references: [id], onDelete: Cascade)
   mediaAsset MediaAsset @relation(fields: [mediaAssetId], references: [id], onDelete: Cascade)
