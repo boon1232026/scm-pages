@@ -5,6 +5,7 @@ import { Logger, VersioningType } from "@nestjs/common";
 import { DocumentBuilder, SwaggerModule } from "@nestjs/swagger";
 import helmet from "helmet";
 import { AppModule } from "./app.module";
+import { json, urlencoded } from "express";
 import type { Env } from "./config/env";
 import { API_PREFIX } from "@scm/contracts";
 
@@ -13,6 +14,9 @@ async function bootstrap() {
   const config = app.get(ConfigService<Env, true>);
 
   app.use(helmet());
+  // Bodies can be large: batch comments (1000+) + captions exceed the 100KB default.
+  app.use(json({ limit: "5mb" }));
+  app.use(urlencoded({ limit: "5mb", extended: true }));
   // URI versioning "1" (Nest prepends 'v') + global prefix "api" => /api/v1/* (contracts API_PREFIX)
   app.setGlobalPrefix("api");
   app.enableVersioning({ type: VersioningType.URI, defaultVersion: "1" });
