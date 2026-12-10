@@ -291,6 +291,16 @@ export class MetaClient {
     return this.postForm(`/${pageId}/photos`, params);
   }
 
+  /** List albums on a page. */
+  async listAlbums(pageId: string, pageToken: string): Promise<{ id: string; name?: string; type?: string }[]> {
+    const res = await this.get<{ data?: { id: string; name?: string; type?: string }[] }>(`/${pageId}/albums`, {
+      fields: "id,name,type",
+      limit: "100",
+      access_token: pageToken,
+    });
+    return res.data ?? [];
+  }
+
   /** Create a photo album on a page. Params: name, message (description). */
   createAlbum(pageId: string, pageToken: string, params: Record<string, string>): Promise<GraphPost> {
     return this.postForm(`/${pageId}/albums`, { ...params, access_token: pageToken });

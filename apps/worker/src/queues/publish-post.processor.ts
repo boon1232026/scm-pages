@@ -110,9 +110,24 @@ export class PublishPostProcessor extends WorkerHost {
           let albumId = prior._album;
           if (!albumId) {
             const title = (message.split("\n")[0] ?? "").trim().slice(0, 100) || "Album";
-            const album = await this.meta.createAlbum(pageId, pageToken, { name: title, message });
-            albumId = album.id;
-            this.logger.log(`album ${albumId} created on page ${pageId} — uploading ${pp.post.media.length} photos`);
+            try {
+              const album = await this.meta.createAlbum(pageId, pageToken, { name: title, message });
+              albumId = album.id;
+              this.logger.log(`album ${albumId} created on page ${pageId} — uploading ${pp.post.media.length} photos`);
+            } catch (e) {
+              // Apps can't always create albums (#3). Fall back to the page's existing
+              // timeline/mobile album — uploading into an existing album is allowed.
+              if (!(e instanceof MetaApiError) || e.fbCode !== 3) throw e;
+              const albums = await this.meta.listAlbums(pageId, pageToken);
+              const target =
+                albums.find((a) => a.type === "wall") ??
+                albums.find((a) => a.type === "mobile") ??
+                albums.find((a) => /timeline|mobile/i.test(a.name ?? "")) ??
+                albums[0];
+              if (!target) throw e;
+              albumId = target.id;
+              this.logger.log(`album create denied (#3) — falling back to existing album ${albumId} (${target.name ?? target.type}) on page ${pageId}`);
+            }
           }
           Object.assign(photoIds, prior);
           let i = 0;

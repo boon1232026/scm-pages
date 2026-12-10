@@ -192,12 +192,14 @@ export default function Compose() {
 
   useEffect(() => {
     if (!dragId) return;
+    const scroller = document.querySelector(".content") ?? document.documentElement;
     const onDragOver = (e: DragEvent) => {
-      const edge = 90;
-      if (e.clientY < edge) window.scrollBy(0, -14);
-      else if (e.clientY > window.innerHeight - edge) window.scrollBy(0, 14);
-      if (e.clientX < edge) window.scrollBy(-14, 0);
-      else if (e.clientX > window.innerWidth - edge) window.scrollBy(14, 0);
+      const edge = 100;
+      const r = scroller.getBoundingClientRect();
+      if (e.clientY < r.top + edge) scroller.scrollBy(0, -16);
+      else if (e.clientY > r.bottom - edge) scroller.scrollBy(0, 16);
+      if (e.clientX < r.left + edge) scroller.scrollBy(-16, 0);
+      else if (e.clientX > r.right - edge) scroller.scrollBy(16, 0);
     };
     window.addEventListener("dragover", onDragOver);
     return () => window.removeEventListener("dragover", onDragOver);
