@@ -105,8 +105,45 @@ export class PublishPostProcessor extends WorkerHost {
           break;
         }
         case "album": {
-          // Resume on retry: reuse the album id + skip photos already uploaded (stored on postPage.photoIds).
+          // Preferred: one feed post with all photos attached (same collage look as
+          // multi_photo — FB documents no hard cap; our 10 was self-imposed).
+          // Resume: photoIds on postPage tracks already-uploaded unpublished photos.
           const prior = (pp.photoIds as Record<string, string> | null) ?? {};
+          Object.assign(photoIds, prior);
+          if (!prior._feedFailed) {
+            try {
+              const fbids: string[] = [];
+              let i = 0;
+              for (const pm of pp.post.media) {
+                if (photoIds[pm.mediaAssetId]) { fbids.push(photoIds[pm.mediaAssetId]!); continue; }
+                const up = await this.meta.uploadPhoto(pageId, pageToken, pm.mediaAsset.url, false, pm.caption ?? undefined);
+                fbids.push(up.id);
+                photoIds[pm.mediaAssetId] = up.id;
+                await this.prisma.postPage.update({
+                  where: { id: pp.id },
+                  data: { photoIds },
+                });
+                if (++i % 20 === 0) this.logger.log(`album post: ${i} photos staged`);
+                await new Promise((r) => setTimeout(r, 400)); // space out uploads to stay under FB rate limits
+              }
+              const params: Record<string, string> = { message };
+              fbids.forEach((id, idx) => {
+                params[`attached_media[${idx}]`] = JSON.stringify({ media_fbid: id });
+              });
+              const r = await this.meta.createFeedPost(pageId, pageToken, params);
+              fbPostId = r.id;
+              metaResponse = { post: r, uploadedPhotos: fbids.length };
+              break;
+            } catch (e) {
+              this.logger.warn(`attached_media post with ${pp.post.media.length} photos failed — falling back to album upload: ${e instanceof Error ? e.message : e}`);
+              await this.prisma.postPage.update({
+                where: { id: pp.id },
+                data: { photoIds: { ...photoIds, _feedFailed: "1" } },
+              });
+            }
+          }
+
+          // Fallback: upload into an existing (or new) page album.
           let albumId = prior._album;
           if (!albumId) {
             const title = (message.split("\n")[0] ?? "").trim().slice(0, 100) || "Album";
@@ -129,18 +166,17 @@ export class PublishPostProcessor extends WorkerHost {
               this.logger.log(`album create denied (#3) — falling back to existing album ${albumId} (${target.name ?? target.type}) on page ${pageId}`);
             }
           }
-          Object.assign(photoIds, prior);
           let i = 0;
           for (const pm of pp.post.media) {
-            if (photoIds[pm.mediaAssetId]) continue; // already uploaded on a previous attempt
+            if (prior[`_album_${pm.mediaAssetId}`]) continue; // already in the album on a previous attempt
             const up = await this.meta.uploadPhotoToAlbum(albumId, pageToken, pm.mediaAsset.url, pm.caption ?? undefined);
             photoIds[pm.mediaAssetId] = up.id;
             await this.prisma.postPage.update({
               where: { id: pp.id },
-              data: { photoIds: { ...photoIds, _album: albumId } },
+              data: { photoIds: { ...photoIds, _album: albumId, [`_album_${pm.mediaAssetId}`]: "1" } },
             });
             if (++i % 20 === 0) this.logger.log(`album ${albumId}: ${i}/${pp.post.media.length} photos uploaded`);
-            await new Promise((r) => setTimeout(r, 400)); // space out uploads to stay under FB rate limits
+            await new Promise((r) => setTimeout(r, 400));
           }
           fbPostId = albumId; // album is commentable: /{album-id}/comments
           metaResponse = { albumId, photoCount: pp.post.media.length };
